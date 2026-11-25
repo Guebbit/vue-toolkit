@@ -136,6 +136,24 @@ rendered under SSR or in a node test needs. Call it directly whenever you valida
 if (!validate()) return revealErrors()
 ```
 
+### Errors update live once they are on display
+
+The form is silent until a submit fails. From then on, every edit re-checks it, so a field the user
+fixes clears at once and a field they break turns red ("punish late, reward early"). Keep the submit
+button pressable: pressing it again only moves focus to the first error.
+
+```mermaid
+flowchart LR
+    P["pristine: edits are silent"] -- "submit fails" --> L["errors on display: every edit re-checks"]
+    L -- "submit passes, or resetForm()" --> P
+```
+
+- A server error (`applyServerErrors`, `setFieldError`) leaves with an edit **to its own field**: it
+  judged the old value. Errors on fields the user did not touch stay.
+- A form-level server message stays until the next submit.
+- `isValid` is as of the last check, so a form never submitted reads `true`. Do not bind a submit
+  button's `disabled` to it.
+
 ## Errors the server found
 
 Uniqueness, cross-record rules, "that coupon expired" — a schema cannot check any of it, so the
@@ -275,12 +293,12 @@ type-checking for an app that has not installed it. Any real Zod schema (`z.obje
 | `form`                                   | Ref holding the reactive form data. Initialized as a detached copy of `initialData` (nested fields, Sets, Maps and Dates included), sharing no object with it. |
 | `formErrors`                             | Ref — `Partial<Record<keyof T, string[]>>`, per-field error messages.                          |
 | `formLevelErrors`                        | Ref — `string[]`, errors that belong to no single field: a root-level Zod issue (an empty `path` — a cross-field `.refine()` with no `path` option, say), or an `applyServerErrors` message naming no field the form has, when no `onUnmapped` catches it. |
-| `showFormErrors`                         | Ref — whether errors should be rendered. Owned by `handleSubmit` / `revealErrors` / `applyServerErrors`. |
+| `showFormErrors`                         | Ref — whether errors should be rendered; while it is on, every edit re-checks the form. Owned by `handleSubmit` / `revealErrors` / `applyServerErrors` / `resetForm`. |
 | `isSubmitting`                           | Ref — `true` while `handleSubmit`'s handler is running. While it is, another `handleSubmit` resolves `false` without running. |
-| `isValid`                                | Computed — `true` when `formErrors` has no keys **and** `formLevelErrors` is empty.             |
+| `isValid`                                | Computed — `true` when `formErrors` has no keys **and** `formLevelErrors` is empty, as of the last check (a submit, or an edit while errors are on display). |
 | `isDirty`                                | Computed — `true` when `form` differs from the baseline (compared via `stableKey`: canonical JSON, so property order is never a difference, and it sees into a Set/Map's own content). The baseline starts as `initialData`; `setInitialData`/`activateAutoHydrate` can replace it. |
 | `setForm(data)`                          | Shallow-merges partial data into `form` (top-level keys only); the result is detached (nested fields, Sets, Maps and Dates included), sharing no such object with `data`. |
-| `resetForm()`                            | Restores `form` to the current baseline and clears every error: `formErrors`, `formLevelErrors`, and the ones `setFieldError`/`applyServerErrors` set. Leaves `showFormErrors` as it is. See [The baseline](#the-baseline-reset-dirty-and-hydration). |
+| `resetForm()`                            | Restores `form` to the current baseline and clears every error: `formErrors`, `formLevelErrors`, and the ones `setFieldError`/`applyServerErrors` set. Turns `showFormErrors` off. See [The baseline](#the-baseline-reset-dirty-and-hydration). |
 | `setInitialData(data)`                   | Replaces the baseline `resetForm()`/`isDirty` use. Leaves the live `form` alone — call `resetForm()` (or use `activateAutoHydrate`) to apply it. |
 | `activateAutoHydrate(source)`            | Watches `source` (e.g. `selectedRecord`; a value, a Ref or a getter); on every defined value, `setInitialData` + `resetForm`. Runs immediately if `source` already holds a value. Returns the `watch` handle. |
 | `clearErrors()`                          | Clears all `formErrors` and `formLevelErrors`, server-set ones included.                         |

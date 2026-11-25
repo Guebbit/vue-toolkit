@@ -29,6 +29,15 @@ A published npm library (`@guebbit/vue-toolkit`): Vue 3 composables and Pinia st
 
 ## Scope
 
+- **Simplest code that does the job.** No feature, option or abstraction beyond the request, and no
+  handling for a case that can't happen. If it could be much shorter, rewrite it.
+- **Surgical changes.** Every changed line traces to the request. Match the surrounding style; don't
+  "improve" adjacent code, comments or formatting, and don't refactor what isn't broken. Remove what
+  your own change left unused; mention other dead code instead of deleting it.
+- **A verifiable goal.** Turn the task into checks ("a test that reproduces the bug, then make it
+  pass") and loop until they pass. A multi-step task gets a short plan with a check per step.
+- **Say what you assumed.** When two readings of the request would produce materially different
+  work, say so before building; otherwise state the assumption in one line and go on.
 - MUST NOT keep backward-compatibility shims (old option names, deprecated aliases, dual paths)
   unless the user explicitly asks for it. Replace, don't shim — the major version and the
   `CHANGELOG` migration note are how consumers move over.

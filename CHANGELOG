@@ -1,3 +1,15 @@
+# 5.3.0
+
+## Changed
+
+- `useStructureFormValidation`: once errors are on display, every edit re-checks the form. A field
+  the user fixes clears at once and a field they break turns red, instead of both waiting for the
+  next submit. A server error (`applyServerErrors`, `setFieldError`) is dropped only from the field
+  the user edited; form-level server messages stay until the next submit. Before the first failed
+  submit nothing changes: edits stay silent.
+- `resetForm()` (and so `activateAutoHydrate`) turns `showFormErrors` off, so a reset form never
+  turns red from the live re-check.
+
 # 5.2.0
 
 ## Added

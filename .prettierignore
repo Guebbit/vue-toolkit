@@ -5,3 +5,6 @@ types
 .husky
 docs
 .claude
+# 2brain's generated wiki, index and state: the tool owns the formatting, and every
+# regeneration would otherwise fail `prettier` on files nobody edited.
+.2brain/

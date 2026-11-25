@@ -549,6 +549,106 @@ describe('useStructureFormValidation', () => {
         });
     });
 
+    // ─── live re-check ────────────────────────────────────────────────────────
+
+    /**
+     * Once errors are on screen, every edit re-checks the form: a fixed field clears at once and a
+     * newly broken one turns red. Before that, edits stay silent, so an untouched form never turns red.
+     */
+    describe('live re-check while errors are on display', () => {
+        it('clears a field as soon as the user fixes it', async () => {
+            await composable.handleSubmit(jest.fn()); // the empty form fails: errors on display
+            expect(composable.formErrors.value.email).toBeDefined();
+
+            composable.form.value.email = 'john@example.com';
+            await nextTick();
+
+            expect(composable.formErrors.value.email).toBeUndefined();
+            expect(composable.formErrors.value.password).toEqual([
+                'Password must be at least 8 characters'
+            ]);
+            expect(composable.isValid.value).toBe(false);
+        });
+
+        it('turns a field red again when the user breaks it after fixing it', async () => {
+            await composable.handleSubmit(jest.fn()); // the empty form fails: errors on display
+            composable.form.value.email = 'john@example.com';
+            await nextTick();
+
+            composable.form.value.email = 'john@';
+            await nextTick();
+
+            expect(composable.formErrors.value.email).toEqual(['Invalid email address']);
+        });
+
+        it('reports the form valid once every field is fixed', async () => {
+            await composable.handleSubmit(jest.fn()); // the empty form fails: errors on display
+
+            composable.setForm({ email: 'john@example.com', password: 'longEnough' });
+            await nextTick();
+
+            expect(composable.isValid.value).toBe(true);
+            expect(composable.formErrors.value).toEqual({});
+        });
+
+        it('stays silent before the first submit', async () => {
+            composable.form.value.email = 'not-an-email';
+            await nextTick();
+
+            expect(composable.formErrors.value).toEqual({});
+            expect(composable.showFormErrors.value).toBe(false);
+        });
+
+        it('drops a server error only on the field the user edited', async () => {
+            composable.setForm({ email: 'taken@example.com', password: 'longEnough' });
+            await nextTick();
+            composable.applyServerErrors({
+                errors: { email: ['Already taken'], password: ['Too common'] }
+            });
+
+            composable.form.value.email = 'free@example.com';
+            await nextTick();
+
+            expect(composable.formErrors.value.email).toBeUndefined();
+            expect(composable.formErrors.value.password).toEqual(['Too common']);
+        });
+
+        it('keeps a form-level server message across edits', async () => {
+            composable.setForm({ email: 'john@example.com', password: 'longEnough' });
+            await nextTick();
+            composable.applyServerErrors({ errors: ['Try again later'] });
+
+            composable.form.value.password = 'longEnough2';
+            await nextTick();
+
+            expect(composable.formLevelErrors.value).toEqual(['Try again later']);
+        });
+
+        it('hides errors on resetForm, so the reset form stays silent', async () => {
+            await composable.handleSubmit(jest.fn()); // the empty form fails: errors on display
+
+            composable.resetForm();
+            composable.form.value.email = 'not-an-email';
+            await nextTick();
+
+            expect(composable.showFormErrors.value).toBe(false);
+            expect(composable.formErrors.value).toEqual({});
+        });
+
+        it('stays silent while a valid submit is running', async () => {
+            composable.setForm({ email: 'john@example.com', password: 'longEnough' });
+            const { handler, finish } = pendingHandler();
+            const submitted = composable.handleSubmit(handler);
+
+            composable.form.value.email = 'john@';
+            await nextTick();
+            expect(composable.formErrors.value).toEqual({});
+
+            finish();
+            await submitted;
+        });
+    });
+
     // ─── revalidateOn ─────────────────────────────────────────────────────────
 
     /**

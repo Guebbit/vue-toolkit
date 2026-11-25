@@ -3,6 +3,7 @@
  *
  * - `form` / `formErrors` refs; errors are keyed by TOP-LEVEL field (nested paths collapse).
  * - Validation is a pure re-parse of `form`, so it can re-run at any time (e.g. a locale switch).
+ * - Silent until a submit fails; from then on, every edit re-checks the form (errors update live).
  * - Server rejections are normalized from several common API shapes onto the same `formErrors`.
  *
  * @module composables/structureFormValidation
@@ -154,13 +155,16 @@ export interface IStructureFormValidation<
     /** Errors that belong to no single field: a root-level Zod issue, or an unmapped server one. */
     formLevelErrors: Ref<string[]>;
 
-    /** Whether errors should be displayed. */
+    /** Whether errors should be displayed. While it is on, every edit re-checks the form. */
     showFormErrors: Ref<boolean>;
 
     /** Whether a handleSubmit handler is currently running; while it is, no other one starts. */
     isSubmitting: Ref<boolean>;
 
-    /** True when there are no validation errors, field-level or form-level. */
+    /**
+     * True when there are no validation errors, field-level or form-level, as of the last check:
+     * a submit, or any edit while errors are on display. A form never submitted reads `true`.
+     */
     isValid: ComputedRef<boolean>;
 
     /** True when the form data differs from the baseline. */
@@ -173,7 +177,7 @@ export interface IStructureFormValidation<
      */
     setForm: (data: Partial<T>) => void;
 
-    /** Resets the form to the baseline and clears all errors, schema- and server-tracked alike. */
+    /** Resets the form to the baseline, clears all errors (schema- and server-tracked) and hides them. */
     resetForm: () => void;
 
     /**
@@ -252,6 +256,15 @@ export interface IStructureFormValidation<
 }
 
 /**
+ * Each top-level field's canonical key, so two snapshots of a form compare field by field.
+ *
+ * @param value - the form value
+ * @returns field name -> its `stableKey`
+ */
+const fieldKeys = (value: Record<string, unknown>): Record<string, string> =>
+    Object.fromEntries(Object.entries(value).map(([field, data]) => [field, stableKey(data)]));
+
+/**
  * Form management composable.
  * Handles reactive form state, optional Zod schema validation and submission flow.
  *
@@ -326,9 +339,9 @@ export const useStructureFormValidation = <
     const serverLevelErrors = ref<string[]>([]);
 
     /**
-     * Whether errors should be displayed.
-     * Separate from `formErrors` so validation can run silently; handleSubmit and revealErrors
-     * turn it on, an accepted submit turns it off.
+     * Whether errors should be displayed, and so whether edits re-check the form live.
+     * Separate from `formErrors` so validation can run silently; handleSubmit, revealErrors and
+     * applyServerErrors turn it on, an accepted submit and resetForm turn it off.
      */
     const showFormErrors = ref(false);
 
@@ -339,7 +352,7 @@ export const useStructureFormValidation = <
     const isSubmitting = ref(false);
 
     /**
-     * True when there are no validation errors, field-level or form-level.
+     * True when there are no validation errors, field-level or form-level, as of the last check.
      */
     const isValid = computed(
         () => Object.keys(formErrors.value).length === 0 && formLevelErrors.value.length === 0
@@ -372,11 +385,13 @@ export const useStructureFormValidation = <
     };
 
     /**
-     * Resets the form to the baseline and clears all errors, schema- and server-tracked alike.
+     * Resets the form to the baseline, clears all errors (schema- and server-tracked) and hides
+     * them: a reset form is pristine, so the live re-check must not turn it red.
      */
     const resetForm = () => {
         form.value = detachedCopy(initialFormData.value);
         clearErrors();
+        showFormErrors.value = false;
     };
 
     /**
@@ -604,18 +619,55 @@ export const useStructureFormValidation = <
             { immediate: true } // hydrate right away when the record is already loaded
         );
 
+    /**
+     * Re-parses the form and displays the outcome UNDER the server-set errors (setFieldError /
+     * applyServerErrors): the schema has nothing to say about whether those still apply. Shared by
+     * the live re-check and `revalidateOn`.
+     */
+    const reparseUnderServerErrors = (): void => {
+        const outcome = parseSchema();
+        formErrors.value = { ...outcome.fieldErrors, ...serverErrors.value };
+        formLevelErrors.value = [...outcome.levelErrors, ...serverLevelErrors.value];
+    };
+
+    /**
+     * Each field's `stableKey` as the live re-check last saw it, so an edit knows which fields it
+     * touched. Kept current even while errors are hidden, so a later reveal compares fresh values.
+     */
+    let seenFields = fieldKeys(form.value);
+
+    // Live re-check ("punish late, reward early"): silent until errors are on display, then every
+    // edit re-parses, so a fixed field clears at once. A server error on an edited field goes:
+    // it judged the old value. Form-level server messages stay until the next submit.
+    watch(
+        form,
+        () => {
+            const current = fieldKeys(form.value);
+            const edited = new Set(
+                Object.keys({ ...seenFields, ...current }).filter(
+                    (field) => current[field] !== seenFields[field]
+                )
+            );
+            seenFields = current;
+            if (!showFormErrors.value || edited.size === 0) return;
+            serverErrors.value = Object.fromEntries(
+                Object.entries(serverErrors.value).filter(([field]) => !edited.has(field))
+            ) as Partial<Record<keyof T, string[]>>; // the same keys, minus the edited ones
+            reparseUnderServerErrors();
+        },
+        {
+            deep: true, // Vue: an edit inside a nested field counts too
+            flush: 'sync' // each edit is judged at once, before a same-tick applyServerErrors lands
+        }
+    );
+
     // Re-translates what is already on screen (see IStructureFormValidationOptions.revalidateOn):
-    // a fresh schema parse is deterministic on form.value, so the messages refresh. Merged UNDER
-    // serverErrors rather than assigned outright, so a server-set field error (setFieldError /
-    // applyServerErrors) survives — the schema has nothing to say about whether it still applies.
-    // The isValid guard keeps a pristine form from turning red.
+    // a fresh schema parse is deterministic on form.value, so the messages refresh. The isValid
+    // guard keeps a pristine form from turning red.
     if (options.revalidateOn)
         // Vue: one source or an array of them; fires on change only (not immediately)
         watch(options.revalidateOn, () => {
-            if (isValid.value) return;
-            const outcome = parseSchema();
-            formErrors.value = { ...outcome.fieldErrors, ...serverErrors.value };
-            formLevelErrors.value = [...outcome.levelErrors, ...serverLevelErrors.value];
+            if (!isValid.value) reparseUnderServerErrors();
         });
 
     return {
