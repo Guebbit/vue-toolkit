@@ -96,7 +96,7 @@ export default withMermaid(defineConfig({
 
     // The default theme only shows the footer on pages without a sidebar (the home page).
     footer: {
-      message: `Documentation for ${pkg.name} v${version}. Released under the AGPL-3.0 license.`
+      message: `Documentation for ${pkg.name} v${version}. Released under the AGPL-3.0-or-later license.`
     },
 
     socialLinks: [{ icon: 'github', link: repository }]

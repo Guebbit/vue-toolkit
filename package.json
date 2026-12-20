@@ -24,7 +24,7 @@
         "type": "git",
         "url": "git+https://github.com/Guebbit/vue-toolkit.git"
     },
-    "license": "AGPL-3.0-only",
+    "license": "AGPL-3.0-or-later",
     "author": "Guebbit",
     "type": "module",
     "main": "dist/index.js",
